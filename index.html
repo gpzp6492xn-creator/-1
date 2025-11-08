@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>محاكاة خدمة زيادة المتابعين</title>
+    <!-- تحميل Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- إعداد خط Cairo وبعض الأنماط الأساسية -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap');
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #0d0d0d;
+            color: #f1f1f1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 1rem;
+        }
+        .card {
+            background-color: #1a1a1a;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+        }
+        /* تصميم شريط التقدم بلون إنستغرام متدرج */
+        .progress-bar-container {
+            height: 14px;
+            background-color: #333;
+            border-radius: 9999px;
+            overflow: hidden;
+        }
+        .progress-bar {
+            height: 100%;
+            /* تدرج لوني يحاكي إنستغرام */
+            background-image: linear-gradient(to right, #833AB4, #FD1D1D, #FCB045);
+            transition: width 0.3s ease-out;
+            border-radius: 9999px;
+        }
+        .insta-button {
+             background-image: linear-gradient(to right, #833AB4, #FD1D1D, #FCB045);
+             transition: all 0.2s ease-in-out;
+             border: none;
+        }
+        .insta-button:hover {
+            opacity: 0.9;
+            transform: translateY(-1px);
+        }
+
+        /* إضافة تأثير الاهتزاز */
+        @keyframes shake {
+            0% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            50% { transform: translateX(5px); }
+            75% { transform: translateX(-5px); }
+            100% { transform: translateX(0); }
+        }
+        .shake-animation {
+            animation: shake 0.5s ease-in-out infinite alternate;
+        }
+        
+        /* تعديل خاص لأيقونة الخطأ SVG */
+        .error-icon {
+            width: 120px; /* حجم أكبر */
+            height: 120px;
+            margin: 0 auto 1.5rem auto; /* توسيط ومسافة سفلية */
+            display: block; /* للتأكد من توسيطها */
+        }
+        
+        /* أيقونة واتساب */
+        .whatsapp-icon {
+            width: 30px; 
+            height: 30px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app" class="w-full max-w-md card rounded-3xl p-6 md:p-8">
+        <!-- يتم عرض محتوى المراحل هنا -->
+    </div>
+
+    <script>
+        // إعدادات التطبيق والمتغيرات
+        const packages = [
+            { count: 1000, price: 100, label: '1000 متابع - 100 ج.م' },
+            { count: 2000, price: 150, label: '2000 متابع - 150 ج.م' },
+            { count: 10000, price: 175, label: '10000 متابع - 175 ج.م' },
+            { count: 20000, price: 190, label: '20000 متابع - 190 ج.م' }
+        ];
+
+        const VODAFONE_CASH_NUMBER = "01016944198"; // رقم فودافون كاش للتحويل إليه (غير معروض)
+        const CUSTOMER_SERVICE_NUMBER = "01015736621"; // رقم خدمة العملاء للتواصل عبر واتساب (غير معروض)
+        
+        const REQUIRED_CLICKS = 3; // عدد الضغطات المطلوبة للنجاح
+
+        // حالة التطبيق
+        let state = {
+            stage: 'input', // 'input', 'payment', 'loading', 'error'
+            username: '',
+            selectedPackage: packages[0],
+            receiptFile: null,
+            confirmClicks: 0,
+            loadingInterval: null,
+            loadingProgress: 0
+        };
+
+        const appDiv = document.getElementById('app');
+
+        // ======================================================================
+        // وظيفة مساعدة لنسخ النص
+        // ======================================================================
+        function copyTextToClipboard(text, elementId) {
+            const tempInput = document.createElement('textarea');
+            tempInput.value = text;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            
+            let success = false;
+            try {
+                success = document.execCommand('copy');
+            } catch (err) {
+                console.error('Failed to copy text: ', err);
+            }
+            
+            document.body.removeChild(tempInput);
+
+            // إظهار رسالة تأكيد مؤقتة
+            if (success && elementId === 'vcNumber') {
+                const element = document.getElementById(elementId);
+                const originalText = element.textContent;
+                element.textContent = '✅ تم نسخ رقم فودافون كاش!';
+                element.classList.add('text-green-400');
+                element.classList.remove('text-red-400');
+                
+                setTimeout(() => {
+                    element.textContent = originalText;
+                    element.classList.add('text-red-400');
+                    element.classList.remove('text-green-400');
+                }, 1500); // 1.5 ثانية
+            }
+            // لا يتم إظهار رسالة نسخ في مرحلة الخطأ (المرحلة 4) بناءً على طلب المستخدم
+            return success;
+        }
+
+
+        // ======================================================================
+        // وظائف المرحلة 1: الإدخال واختيار الباقة
+        // ======================================================================
+
+        function renderInputStage() {
+            appDiv.innerHTML = `
+                <h1 class="text-3xl font-bold text-center mb-6 text-white">زيادة المتابعين الآلية</h1>
+                <p class="text-gray-400 text-center mb-8">أدخل اسم المستخدم واختر الباقة المطلوبة. الخدمة تعمل على مدار الساعة.</p>
+
+                <form id="inputForm" class="space-y-6">
+                    <div>
+                        <label for="username" class="block text-sm font-medium mb-2 text-gray-300">اسم المستخدم (Instagram Username)</label>
+                        <input type="text" id="username" value="${state.username}" placeholder="مثال: your_insta_name" required
+                               class="w-full p-3 bg-[#242424] border border-[#333] rounded-xl focus:ring-pink-500 focus:border-pink-500 text-white">
+                    </div>
+
+                    <div>
+                        <label for="packageSelect" class="block text-sm font-medium mb-2 text-gray-300">اختيار الباقة والسعر</label>
+                        <select id="packageSelect" required
+                                class="w-full p-3 bg-[#242424] border border-[#333] rounded-xl focus:ring-pink-500 focus:border-pink-500 text-white appearance-none pr-8">
+                            ${packages.map(p => `
+                                <option value="${p.count}" ${p.count === state.selectedPackage.count ? 'selected' : ''}>
+                                    ${p.label}
+                                </option>
+                            `).join('')}
+                        </select>
+                    </div>
+
+                    <button type="submit" class="insta-button w-full py-3 text-white font-bold rounded-xl shadow-lg shadow-pink-900/50">
+                        بدء عملية الإرسال
+                    </button>
+                </form>
+            `;
+
+            document.getElementById('inputForm').addEventListener('submit', (e) => {
+                e.preventDefault();
+                state.username = document.getElementById('username').value.trim();
+                const selectedCount = parseInt(document.getElementById('packageSelect').value);
+                state.selectedPackage = packages.find(p => p.count === selectedCount);
+
+                if (state.username && state.selectedPackage) {
+                    state.stage = 'payment';
+                    renderStage();
+                }
+            });
+        }
+
+        // ======================================================================
+        // وظائف المرحلة 2: محاكاة الدفع وشرط الـ 3 ضغطات
+        // ======================================================================
+
+        function renderPaymentStage() {
+            const { count, price } = state.selectedPackage;
+            const isButtonDisabled = !state.receiptFile;
+            
+            appDiv.innerHTML = `
+                <h1 class="text-3xl font-bold text-center mb-4 text-yellow-400">تأكيد الدفع (الخطوة الأخيرة)</h1>
+                <p class="text-gray-400 text-center mb-8">يرجى تحويل المبلغ ثم إرفاق صورة الإيصال للتحقق التلقائي.</p>
+
+                <div class="bg-gray-800 rounded-xl p-4 mb-6 border-b-4 border-yellow-500">
+                    <p class="text-lg font-semibold text-yellow-300 mb-2">تعليمات التحويل (فودافون كاش):</p>
+                    <p class="text-white">المبلغ المطلوب: <span class="text-2xl font-bold text-red-400">${price} ج.م</span></p>
+                    <p class="text-white mb-2 flex items-center justify-center space-x-2 space-x-reverse">
+                        رقم فودافون كاش: 
+                        <span id="vcNumber" class="text-xl font-mono">${VODAFONE_CASH_NUMBER}</span>
+                        <button id="copyVCButton" class="p-1 rounded-full bg-gray-600 hover:bg-gray-700 transition duration-150 transform hover:scale-105 shadow-md" title="اضغط لنسخ الرقم">
+                            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v2M9 10H7m5 0h-2"/>
+                            </svg>
+                        </button>
+                    </p>
+                </div>
+
+                <form id="paymentForm" class="space-y-6">
+                    <div>
+                        <label for="receiptFile" class="block text-sm font-medium mb-2 text-gray-300">إرفاق صورة إيصال التحويل</label>
+                        <input type="file" id="receiptFile" accept="image/*" capture="camera" required
+                               class="block w-full text-sm text-gray-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-gray-700 file:text-white hover:file:bg-gray-600 cursor-pointer">
+                    </div>
+
+                    <div id="receiptStatus" class="text-center text-sm ${state.receiptFile ? 'text-green-500' : 'text-gray-500'}">
+                        ${state.receiptFile ? `✅ تم رفع الإيصال بنجاح: ${state.receiptFile.name}` : 'لم يتم إرفاق الإيصال بعد. (الزر غير نشط)'}
+                    </div>
+                    
+                    <div id="verificationError" class="hidden bg-red-900/30 border border-red-700 text-red-400 p-3 rounded-xl text-center font-medium">
+                        <p>❌ فشل عملية التحقق التلقائي!</p>
+                        <p class="text-sm mt-1">يُرجى التأكد من عملية التحويل ثم انقر للتاكيد مرة أخرى.</p>
+                    </div>
+                    
+                    <button type="button" id="confirmButton" ${isButtonDisabled ? 'disabled' : ''}
+                            class="w-full py-3 text-white font-bold rounded-xl transition duration-150 
+                            ${isButtonDisabled ? 'bg-gray-500 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700 shadow-lg shadow-green-900/50'}">
+                        تأكيد إتمام التحويل وبدء الإرسال
+                    </button>
+                </form>
+            `;
+            
+            const copyVCButton = document.getElementById('copyVCButton');
+            copyVCButton.addEventListener('click', () => {
+                copyTextToClipboard(VODAFONE_CASH_NUMBER, 'vcNumber');
+            });
+
+
+            const fileInput = document.getElementById('receiptFile');
+            const confirmButton = document.getElementById('confirmButton');
+            const receiptStatus = document.getElementById('receiptStatus');
+            const verificationError = document.getElementById('verificationError');
+
+            fileInput.addEventListener('change', (e) => {
+                state.receiptFile = e.target.files[0];
+                receiptStatus.textContent = state.receiptFile ? `✅ تم رفع الإيصال بنجاح: ${state.receiptFile.name}` : 'لم يتم إرفاق الإيصال بعد. (الزر غير نشط)';
+                confirmButton.disabled = !state.receiptFile;
+                confirmButton.className = `w-full py-3 text-white font-bold rounded-xl transition duration-150 ${!state.receiptFile ? 'bg-gray-500 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700 shadow-lg shadow-green-900/50'}`;
+                state.confirmClicks = 0; // إعادة تعيين العداد عند رفع ملف جديد
+                verificationError.classList.add('hidden'); // إخفاء الخطأ عند رفع ملف جديد
+            });
+
+            confirmButton.addEventListener('click', () => {
+                if (!state.receiptFile) return;
+
+                state.confirmClicks++;
+
+                if (state.confirmClicks < REQUIRED_CLICKS) {
+                    // الفشل (أقل من 3 ضغطات)
+                    verificationError.classList.remove('hidden');
+                } else {
+                    // النجاح (3 ضغطات أو أكثر)
+                    verificationError.classList.add('hidden');
+                    state.stage = 'loading';
+                    state.confirmClicks = 0;
+                    renderStage();
+                }
+            });
+        }
+
+        // ======================================================================
+        // وظائف المرحلة 3: محاكاة الإرسال والتحميل السريع (15 ثانية)
+        // ======================================================================
+
+        const loadingMessages = [
+            { time: 0, text: "جاري الاتصال بقاعدة بيانات Instagram..." },
+            { time: 3, text: "التحقق من صحة الإيصال المرفق والربط بالبوابة المالية..." },
+            { time: 6, text: "تم تأكيد الدفع بنجاح. جاري إعداد حزمة المتابعين..." },
+            { time: 9, text: "بدء عملية الإرسال السريع: محاولة ربط حساب ${state.username}..." },
+            { time: 12, text: "تم تأسيس الاتصال. جاري ضخ المتابعين..." }
+        ];
+
+        function renderLoadingStage() {
+             const loadingMessageContainer = `<p id="statusMessage" class="text-sm font-medium text-pink-400 mt-4 text-center h-5 transition duration-500 ease-in-out">...</p>`;
+
+            appDiv.innerHTML = `
+                <h1 class="text-3xl font-bold text-center mb-4 text-white">محاكاة عملية الإرسال السريع</h1>
+                <p class="text-gray-400 text-center mb-8">جاري إرسال ${state.selectedPackage.count} متابع لحساب ${state.username}...</p>
+                
+                <div class="bg-gray-800 rounded-xl p-6">
+                    <div class="flex justify-between mb-3">
+                        <span class="text-sm font-medium text-white">حالة التقدم:</span>
+                        <span id="progressText" class="text-lg font-bold text-pink-400">0%</span>
+                    </div>
+                    <div class="progress-bar-container mb-2">
+                        <div id="progressBar" class="progress-bar" style="width: 0%;"></div>
+                    </div>
+                    ${loadingMessageContainer}
+                    <div class="mt-4 flex items-center justify-center space-x-2 space-x-reverse">
+                         <div class="w-3 h-3 bg-pink-500 rounded-full animate-pulse"></div>
+                         <div class="w-3 h-3 bg-red-500 rounded-full animate-pulse delay-150"></div>
+                         <div class="w-3 h-3 bg-yellow-500 rounded-full animate-pulse delay-300"></div>
+                    </div>
+                </div>
+            `;
+
+            const progressBar = document.getElementById('progressBar');
+            const progressText = document.getElementById('progressText');
+            const statusMessage = document.getElementById('statusMessage');
+
+            const totalTime = 15; // 15 ثانية فقط
+            const intervalDuration = 150; // تحديث كل 150 ملي ثانية لزيادة السلاسة
+            let timeElapsed = 0;
+            const endTime = totalTime * 1000;
+
+            state.loadingInterval = setInterval(() => {
+                timeElapsed += intervalDuration;
+
+                if (timeElapsed <= endTime) {
+                    const progress = Math.min(100, (timeElapsed / endTime) * 100);
+
+                    progressBar.style.width = `${progress}%`;
+                    progressText.textContent = `${Math.round(progress)}%`;
+
+                    // تحديث رسالة الحالة
+                    const currentSeconds = Math.floor(timeElapsed / 1000);
+                    const currentMessage = loadingMessages.slice().reverse().find(m => currentSeconds >= m.time);
+                    if (currentMessage) {
+                        statusMessage.textContent = currentMessage.text.replace('${state.username}', state.username);
+                    }
+                } else {
+                    // إنهاء التحميل بعد 15 ثانية
+                    clearInterval(state.loadingInterval);
+                    state.stage = 'error';
+                    renderStage();
+                }
+            }, intervalDuration);
+        }
+
+        // ======================================================================
+        // وظائف المرحلة 4: رسالة الخطأ النهائية والتواصل (تم تحديثها)
+        // ======================================================================
+
+        function renderErrorStage() {
+            const { username, selectedPackage } = state;
+            
+            // تم إزالة رقم فودافون كاش من هنا، لكن يمكن استخدامها في الرسالة التلقائية إن لزم
+            const problemDescription = `عندي مشكلة في إرسال المتابعين. اسم المستخدم: ${username}. الباقة المطلوبة: ${selectedPackage.count} متابع. المبلغ المحول: ${selectedPackage.price} ج.م.`;
+            const whatsappLink = `https://wa.me/+2${CUSTOMER_SERVICE_NUMBER}?text=${encodeURIComponent(problemDescription)}`;
+
+            appDiv.innerHTML = `
+                <div class="text-center">
+                    <!-- أيقونة خطأ حادة SVG مع تأثير اهتزاز -->
+                    <svg class="error-icon shake-animation" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <circle cx="12" cy="12" r="10" fill="#EF4444" stroke="#DC2626" stroke-width="2"/>
+                        <path d="M14.5 9.5L9.5 14.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M9.5 9.5L14.5 14.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+
+                    <h1 class="text-4xl font-bold mb-4 text-red-500">فشل العملية بشكل حاد!</h1>
+                    <p class="text-gray-300 text-lg mb-8 bg-red-950/40 p-5 rounded-xl border border-red-700 font-semibold leading-relaxed">
+                        عذراً! توقف نظام الإرسال الآلي بشكل غير متوقع. لم نتمكن من إتمام طلبك.
+                        <br>
+                        الرجاء التواصل الفوري لحل المشكلة يدوياً.
+                    </p>
+
+                    <!-- تم إزالة أي أرقام مرئية أو أزرار نسخ من هذا الجزء بناءً على طلب المستخدم -->
+                    <div id="contactBlock" class="bg-gray-800 rounded-xl p-4 mb-8">
+                        <p class="text-base font-semibold text-white mb-4">
+                            لحـل المشكلة يدوياً وتأكيد تحويلك:
+                        </p>
+
+                        <a href="${whatsappLink}" target="_blank"
+                           class="w-full inline-flex items-center justify-center py-3 px-6 bg-green-500 hover:bg-green-600 transition duration-150 text-white font-bold rounded-xl shadow-lg shadow-green-900/50">
+                            <svg class="whatsapp-icon ml-2" fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                                <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91C2.13 13.66 2.59 15.34 3.45 16.82L2.05 22.02L7.38 20.64C8.82 21.49 10.46 21.92 12.04 21.92H12.06C17.51 21.92 21.96 17.47 21.96 12C21.96 6.45 17.51 2 12.04 2ZM17.27 15.65C17.06 16.03 16.08 16.52 15.67 16.63C15.26 16.74 14.94 16.74 14.61 16.63C14.28 16.53 13.27 16.22 12.04 15.7C10.81 15.17 9.98 14.28 9.39 13.43C8.8 12.58 8.49 11.69 8.6 11.37C8.7 11.04 9.07 10.87 9.34 10.51C9.57 10.21 9.77 10.02 9.97 9.77C10.17 9.53 10.28 9.38 10.42 9.1C10.57 8.81 10.49 8.68 10.38 8.44C10.27 8.2 9.76 6.94 9.55 6.43C9.34 5.91 9.15 5.96 8.88 5.96C8.61 5.96 8.3 5.96 7.96 5.96C7.63 5.96 7.15 6.07 6.63 6.59C6.11 7.11 5.61 7.82 5.61 8.53C5.61 9.24 6.84 10.5 7.08 10.74C7.32 10.98 8.64 12.9 8.88 13.14C9.12 13.38 9.57 14.07 9.47 14.59C9.36 15.11 9.79 15.42 10.11 15.62C10.43 15.82 10.74 15.93 11.07 16.03C11.4 16.13 11.75 16.15 12.1 16.15C12.45 16.15 14.53 15.27 14.9 14.75C15.27 14.23 15.9 14.15 16.21 14.47C16.53 14.79 17.06 15.44 17.27 15.65Z"/>
+                            </svg>
+                            التواصل الفوري مع خدمة العملاء (واتساب)
+                        </a>
+                    </div>
+                    
+                    <p class="text-xs text-gray-500 mt-4">سيتم إرسال رسالة آلية تحتوي على تفاصيل طلبك لحل المشكلة يدوياً.</p>
+                </div>
+            `;
+            
+            // لم يعد هناك حاجة لوظيفة النسخ في شاشة الخطأ، لذا تم حذفها.
+        }
+
+        // ======================================================================
+        // وظيفة التبديل بين المراحل
+        // ======================================================================
+
+        function renderStage() {
+            switch (state.stage) {
+                case 'input':
+                    renderInputStage();
+                    break;
+                case 'payment':
+                    renderPaymentStage();
+                    break;
+                case 'loading':
+                    // مسح أي مؤقتات سابقة قبل بدء مؤقت جديد
+                    if (state.loadingInterval) {
+                        clearInterval(state.loadingInterval);
+                    }
+                    renderLoadingStage();
+                    break;
+                case 'error':
+                    renderErrorStage();
+                    break;
+                default:
+                    renderInputStage();
+            }
+        }
+
+        // بدء تشغيل التطبيق
+        document.addEventListener('DOMContentLoaded', () => {
+            renderStage();
+        });
+    </script>
+
+</body>
+</html>
+
